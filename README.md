@@ -1,20 +1,58 @@
 # myportofolio_mobile
+[![CI](https://github.com/reginadibryakerinne/myportofolio_mobile/actions/workflows/main.yaml/badge.svg)](https://github.com/reginadibryakerinne/myportofolio_mobile/actions/workflows/main.yaml)
 
-A new Flutter project.
+Nama : Regina Dibrya Kerinne Purba
+NPM : 2506657296
+Kelas : E
 
-## Getting Started
+Aplikasi mobile Flutter untuk portofolio pribadi, terhubung ke backend Django REST Framework.
+Fitur utama: daftar dan detail Experience dan Skill (publik), serta tambah data
+(terautentikasi token).
 
-This project is a starting point for a Flutter application.
+## Backend
+- Repositori Django: https://github.com/reginadibryakerinne/myportofolio
 
-A few resources to get you started if this is your first Flutter project:
+| Metode | Path | Autentikasi |
+|---|---|---|
+| GET | `/api/v1/skill/` | Publik |
+| POST | `/api/v1/skill/` | `Authorization: Token <key>` |
+| GET | `/api/v1/experience/` | Publik |
+| POST | `/api/v1/experience/` | `Authorization: Token <key>` |
+| POST | `/api/v1/auth/token/` | Publik (username + password -> token) |
+| POST | `/api/v1/auth/logout/` | `Authorization: Token <key>` |
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## Setup
+Prasyarat: Flutter SDK, backend Django berjalan.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+
+```bash
+git clone https://github.com/reginadibryakerinne/myportofolio_mobile.git
+cd myportofolio_mobile
+flutter pub get
+dart run build_runner build --delete-conflicting-outputs
+```
+
+Berkas `*.g.dart` tidak ada di repositori (di-ignore), jadi perintah `build_runner`
+wajib dijalankan setelah clone dan setiap kali model diubah.
+
+Jalankan terhadap backend lokal:
+```bash
+# Terminal 1 (repo Django)
+python manage.py runserver
+
+# Terminal 2 (repo ini), Chrome
+flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:8000
+
+# Emulator Android (default http://10.0.2.2:8000)
+flutter run
+```
+Terhadap backend yang di-deploy:
+
+```bash
+flutter run --dart-define=API_BASE_URL=http://localhost:8000
+```
+
+CI menghasilkan APK rilis sebagai artefak `app-release-apk` pada tab Actions di GitHub.
 
 ### Tugas 7
 
@@ -91,7 +129,7 @@ Contoh penggunaan warna tema di lebih dari satu halaman: warna utama portofolio 
 
    Memilih jenis input atau papan ketik saja belum cukup karena itu hanya memberi petunjuk, bukan aturan. keyboardType: TextInputType.url hanya mengubah tampilan papan ketik, tetapi pengguna tetap bisa mengetik teks apa pun, menempelnya dari clipboard, atau mengisi spasi saja. Papan ketik juga tidak ada di semua perangkat (misalnya Chrome desktop dengan keyboard fisik). Karena itu aturan data tetap harus diperiksa lewat validator.
    
-### AI Disclosure Tugas 7
+### AI Disclosure Tugas 8
 004 / 8 - Implementasi Warna Tema pada Drawer Header : https://chatgpt.com/s/t_6b02fb02d0a081918c450a75632c6800
 digunakan untuk membantu memahami cara menerapkan warna tema aplikasi pada widget DrawerHeader di Flutter. AI juga membantu memberikan arahan terkait penggunaan Theme.of(context).colorScheme.primary agar warna pada Drawer mengikuti tema utama aplikasi secara konsisten. 
 
@@ -100,3 +138,28 @@ digunakan untuk membantu menyusun skenario pengujian manual (manual testing) pad
 
 006 / 8 - Pemahaman Navigasi Menggunakan Navigator.push() : https://chatgpt.com/s/t_6b02fc2206c48191815ce213a13d5701
 digunakan untuk membantu memahami konsep penggunaan Navigator.push() dalam navigasi Flutter, khususnya terkait cara membuka halaman formulir melalui kartu aksi dan mekanisme kembali ke halaman utama menggunakan tombol Back bawaan perangkat.
+
+### Tugas 9
+1. Jika mengirim atau membaca Map<String, dynamic> mentah langsung dari widget, nama kunci JSON harus ditulis manual sebagai string di banyak tempat. Salah ketik tidak akan terdeteksi oleh compiler dan baru bermasalah saat aplikasi berjalan. Dengan @JsonSerializable(fieldRename: FieldRename.snake), field camelCase di Dart (misalnya categoryDisplay) otomatis dipetakan ke kunci snake_case milik DRF (category_display), dan kodenya dihasilkan oleh build_runner sehingga tipe datanya diperiksa saat kompilasi. Sedangkan @JsonKey(includeToJson: false) membuat field yang ditentukan server tidak ikut terkirim pada body POST.
+
+   Contoh bug yang dicegah pada model Skill: API mengirim category_display, star_count, dan is_starred. Jika dibaca manual dengan json['categoryDisplay'], hasilnya null tanpa pesan error dan baru bermasalah ketika ditampilkan di layar. Selain itu, tanpa includeToJson: false, field id, category_display, dan star_count ikut terkirim saat POST padahal nilainya ditentukan oleh Django.
+
+2. Method build() bisa dipanggil berkali-kali, misalnya karena setState(), perubahan tema, atau papan ketik yang muncul. Jika getSkills() dipanggil langsung di dalam build(), setiap pembangunan ulang akan membuat Future baru sehingga permintaan HTTP terkirim berulang dan FutureBuilder kembali ke kondisi loading. Dengan membuat Future di initState(), permintaan hanya dikirim sekali ketika layar dibuat, dan pemuatan ulang hanya terjadi saat _reload() dipanggil lewat tombol Retry, RefreshIndicator, atau tombol refresh.
+
+   ApiClient sebaiknya melempar ApiException karena nilai null menghilangkan informasi. Pemanggil tidak bisa membedakan status 401 (token ditolak dan harus login ulang), 400 (data tidak valid), atau 500 (server bermasalah). ApiException membawa statusCode dan pesan, sehingga pemanggil dipaksa menanganinya: layar daftar menampilkan pesan error dengan tombol Retry, sedangkan form Skill menampilkan SnackBar dan pada status 401 menghapus sesi lalu meminta login ulang.
+
+3. SessionAuthentication memakai cookie sessionid yang dikirim otomatis oleh browser dan state login disimpan di server. Untuk request yang mengubah data, Django juga membutuhkan token CSRF. Cara ini cocok untuk halaman web Django. TokenAuthentication memakai header Authorization: Token <key> yang harus dikirim secara eksplisit oleh klien, tidak bergantung pada cookie, dan tidak membutuhkan CSRF. Token juga bisa dicabut dengan menghapusnya, misalnya lewat endpoint logout.
+
+   myportfolio_mobile memakai TokenAuthentication karena aplikasi mobile tidak mengelola cookie seperti browser, sedangkan SessionAuthentication tetap diaktifkan agar halaman web Django, AJAX dari tutorial sebelumnya, Django Admin, dan browsable API tetap berfungsi. TokenAuthentication diletakkan lebih dulu di DEFAULT_AUTHENTICATION_CLASSES agar request tanpa token yang valid dijawab dengan 401, bukan 403.
+
+4. Pada main.yaml, job build memakai workflow VeryGoodOpenSource/very_good_workflows (flutter_package.yml@v2). Di balik layar, workflow ini menyiapkan Flutter, menjalankan flutter pub get dan perintah setup (build_runner), memeriksa pemformatan dengan dart format, menjalankan analisis statis dengan flutter analyze, menjalankan pengujian beserta coverage, lalu memeriksa min_coverage yang saya atur ke 0. Job build_apk memakai needs: build sehingga hanya berjalan jika job build berhasil. Job ini melakukan checkout, menyiapkan Flutter, menjalankan pub get dan build_runner, membangun APK dengan flutter build apk --release, lalu mengunggah app-release.apk sebagai artefak app-release-apk.
+
+   Berkas *.g.dart dimasukkan ke .gitignore karena berkas tersebut adalah hasil turunan dari kode model. Jika di-commit, berkas itu mudah tidak sinkron dengan model, menimbulkan konflik saat merge, dan memperbesar diff. CI tetap bisa menganalisis dan membangun aplikasi karena berkas tersebut dibuat ulang oleh build_runner pada langkah setup sebelum analisis dan build dijalankan.
+
+### AI Disclosure Tugas 9
+007 / 9 - Troubleshooting dan Perbaikan Fitur Skill pada Flutter : https://chatgpt.com/s/t_6b0d47c318b08191b91c8d30363d235f
+digunakan untuk membantu mengidentifikasi kemungkinan penyebab data Skill yang baru ditambahkan tidak muncul pada halaman daftar Skills di aplikasi Flutter. AI memberikan panduan untuk memeriksa keberhasilan penyimpanan data melalui API Django, memahami HTTP response status, serta mengidentifikasi kemungkinan masalah pada proses pengambilan ulang dan pembaruan data di Flutter. 
+
+008 / 9 - Troubleshooting Koneksi API Django dan Flutter : 
+https://chatgpt.com/s/t_6b0d49cb60d481918868fe0ea21491dd 
+digunakan untuk membantu menganalisis masalah koneksi antara aplikasi Flutter dan server Django yang menyebabkan data Skills gagal dimuat. AI memberikan panduan pemeriksaan log server, konfigurasi alamat API menggunakan --dart-define, pengaturan CORS pada Django, serta identifikasi kesalahan pada proses parsing JSON.
