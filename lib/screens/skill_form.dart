@@ -1,5 +1,10 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:myportofolio_mobile/models/skill.dart';
+import 'package:myportofolio_mobile/services/api_client.dart';
+import 'package:myportofolio_mobile/services/auth_state.dart';
+import 'package:myportofolio_mobile/widgets/auth_guard.dart';
 import 'package:myportofolio_mobile/widgets/left_drawer.dart';
+import 'package:provider/provider.dart';
 
 class SkillFormPage extends StatefulWidget {
   const SkillFormPage({super.key});
@@ -14,12 +19,118 @@ class _SkillFormPageState extends State<SkillFormPage> {
   String _description = "";
   String _category = "hard"; // same default as the Django model
   String _thumbnail = "";
+  bool _isSubmitting = false;
 
   // Stored value -> displayed label, matching SKILL_CHOICES.
   final Map<String, String> _categories = {
     'hard': 'Hard Skill',
     'soft': 'Soft Skill',
   };
+
+  /// Validates the form, sends the skill to the API with the stored token,
+  /// and handles API errors (401 clears the session and asks to log in again).
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    // Require login before sending anything.
+    final loggedIn = await ensureLoggedIn(context);
+    if (!loggedIn || !mounted) return;
+
+    final auth = context.read<AuthState>();
+    final api = context.read<ApiClient>();
+    final messenger = ScaffoldMessenger.of(context);
+    final token = auth.token;
+    if (token == null) return;
+
+    setState(() {
+      _isSubmitting = true;
+    });
+
+    try {
+      final created = await api.createSkill(
+        Skill(
+          title: _title.trim(),
+          description: _description.trim(),
+          category: _category,
+          thumbnail: _thumbnail.trim(),
+        ),
+        token: token,
+      );
+      if (!mounted) return;
+      await _showSuccessDialog(created);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.statusCode == 401) {
+        // Token rejected by the server: clear the session and ask to log in.
+        await auth.logout();
+        if (!mounted) return;
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Sesi berakhir. Silakan login kembali.'),
+            ),
+          );
+        await ensureLoggedIn(context);
+      } else {
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text('Gagal menyimpan skill (${e.statusCode}).')),
+          );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('Tidak dapat menghubungi server: $e')),
+        );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _showSuccessDialog(Skill created) {
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Skill berhasil ditambahkan!'),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Nama Skill: ${created.title}'),
+                Text('Deskripsi: ${created.description}'),
+                Text('Kategori: ${created.categoryDisplay}'),
+                Text('URL: ${created.thumbnail}'),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              child: const Text('OK'),
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                _formKey.currentState!.reset();
+                setState(() {
+                  _title = "";
+                  _description = "";
+                  _category = "hard";
+                  _thumbnail = "";
+                });
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -155,45 +266,14 @@ class _SkillFormPageState extends State<SkillFormPage> {
                 child: Padding(
                   padding: const EdgeInsets.all(8.0),
                   child: ElevatedButton(
-                    onPressed: () {
-                      if (_formKey.currentState!.validate()) {
-                        showDialog(
-                          context: context,
-                          builder: (context) {
-                            return AlertDialog(
-                              title: const Text('Skill berhasil ditambahkan!'),
-                              content: SingleChildScrollView(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text('Nama Skill: ${_title.trim()}'),
-                                    Text('Deskripsi: ${_description.trim()}'),
-                                    Text('Kategori: ${_categories[_category]}'),
-                                    Text('URL: ${_thumbnail.trim()}'),
-                                  ],
-                                ),
-                              ),
-                              actions: [
-                                TextButton(
-                                  child: const Text('OK'),
-                                  onPressed: () {
-                                    Navigator.pop(context);
-                                    _formKey.currentState!.reset();
-                                    setState(() {
-                                      _title = "";
-                                      _description = "";
-                                      _category = "hard";
-                                      _thumbnail = "";
-                                    });
-                                  },
-                                ),
-                              ],
-                            );
-                          },
-                        );
-                      }
-                    },
-                    child: const Text("Save"),
+                    onPressed: _isSubmitting ? null : _submit,
+                    child: _isSubmitting
+                        ? const SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text("Save"),
                   ),
                 ),
               ),
